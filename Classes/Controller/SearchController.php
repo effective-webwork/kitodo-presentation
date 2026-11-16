@@ -541,11 +541,11 @@ class SearchController extends AbstractController
     private function translateValue(string $field, string $value): string
     {
         return match ($field) {
-            'owner_faceting' => htmlspecialchars(Helper::translate($value, 'tx_dlf_libraries', $this->settings['storagePid'])),
-            'type_faceting' => htmlspecialchars(Helper::translate($value, 'tx_dlf_structures', $this->settings['storagePid'])),
-            'collection_faceting' => htmlspecialchars(Helper::translate($value, 'tx_dlf_collections', $this->settings['storagePid'])),
-            'language_faceting' => htmlspecialchars(Helper::getLanguageName($value)),
-            default => htmlspecialchars($value)
+            'owner_faceting' => Helper::translate($value, 'tx_dlf_libraries', $this->settings['storagePid']),
+            'type_faceting' => Helper::translate($value, 'tx_dlf_structures', $this->settings['storagePid']),
+            'collection_faceting' => Helper::translate($value, 'tx_dlf_collections', $this->settings['storagePid']),
+            'language_faceting' => Helper::getLanguageName($value),
+            default => $value
         };
     }
 
