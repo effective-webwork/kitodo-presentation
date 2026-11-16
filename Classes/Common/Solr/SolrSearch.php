@@ -555,9 +555,29 @@ class SolrSearch implements \Countable, \Iterator, \ArrayAccess, QueryResultInte
             $allDocuments = $this->documentRepository->findAllByUids($documentSet);
             $childrenOf = $this->documentRepository->findChildrenOfEach($documentSet);
 
+            // Fetch toplevel metadata for all documents with subordinate hits in one request
+            $subordinateHitUids = [];
+            foreach ($result['documents'] as $doc) {
+                if ($doc['toplevel'] === false && $doc['type'] !== 'year' && !empty($doc['page'])) {
+                    $subordinateHitUids[$doc['uid']] = (int) $doc['uid'];
+                }
+            }
+            $metadataToplevel = [];
+            if (!empty($subordinateHitUids)) {
+                $metadataToplevel = $this->fetchToplevelMetadataFromSolr([
+                    'query' => 'uid:(' . implode(' OR ', $subordinateHitUids) . ')',
+                    'start' => 0,
+                    'rows' => count($subordinateHitUids),
+                ]);
+            }
+
             foreach ($result['documents'] as $doc) {
                 if (empty($documents[$doc['uid']]) && isset($allDocuments[$doc['uid']])) {
                     $documents[$doc['uid']] = $allDocuments[$doc['uid']];
+                    // Use title of superior document if the document has none
+                    if (empty($documents[$doc['uid']]['title']) && !empty($documents[$doc['uid']]['partOf'])) {
+                        $documents[$doc['uid']]['title'] = AbstractDocument::getTitle((int) $documents[$doc['uid']]['partOf'], true);
+                    }
                 }
                 if (isset($documents[$doc['uid']])) {
                     $this->translateLanguageCode($doc);
@@ -567,11 +587,6 @@ class SolrSearch implements \Countable, \Iterator, \ArrayAccess, QueryResultInte
                             continue;
                         }
                         if (!empty($doc['page'])) {
-                            $metadataToplevel = $this->fetchToplevelMetadataFromSolr([
-                                'query' => 'toplevel:1 AND uid:' . $doc['uid'],
-                                'start' => 0,
-                                'rows' => 1,
-                            ]);
                             // it's probably a fulltext or metadata search
                             $searchResult = [];
                             $searchResult['page'] = $doc['page'];
@@ -608,7 +623,7 @@ class SolrSearch implements \Countable, \Iterator, \ArrayAccess, QueryResultInte
                                     $searchResult['metadata'][$indexName] = $doc['metadata'][$indexName];
                                 }
                             }
-                            $documents[$doc['uid']]['metadata'] = $metadataToplevel[$doc['uid']];
+                            $documents[$doc['uid']]['metadata'] = $metadataToplevel[$doc['uid']] ?? null;
                             if (array_key_exists('fulltext', $this->searchParams) && $this->searchParams['fulltext'] == '1') {
                                 $searchResult['snippet'] = $doc['snippet'];
                                 $searchResult['highlight'] = $doc['highlight'];
