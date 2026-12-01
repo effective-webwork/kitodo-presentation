@@ -1861,4 +1861,84 @@ final class MetsDocument extends AbstractDocument
     {
         return isset($attribute) ? (string) $attribute : '';
     }
+
+    /**
+     * Get the frontend user group which may access the restricted files of
+     * the document (custom `mods:accessGroup` element).
+     *
+     * The group is read from the metadata section of the toplevel logical
+     * structure element. If it is not set there, the closest ancestor element
+     * with a metadata section (e.g. the anchor of a multi-volume work) is used.
+     *
+     * @access public
+     *
+     * @return string Title of the frontend user group or an empty string
+     */
+    public function getDocumentRestrictionGroup(): string
+    {
+        $toplevelId = $this->getToplevelId();
+        if ($toplevelId === '') {
+            $this->logger->debug('No toplevel logical structure element found, cannot determine restriction group');
+            return '';
+        }
+
+        // Toplevel element first, then its ancestors from the closest outwards.
+        $divs = $this->mets->xpath('./mets:structMap[@TYPE="LOGICAL"]//mets:div[@ID="' . $toplevelId . '"]/ancestor-or-self::mets:div[@DMDID]');
+        foreach (array_reverse($divs ?: []) as $div) {
+            $restrictionGroup = $this->getDmdSecValue((string) $div['DMDID'], 'mods:accessGroup');
+            if ($restrictionGroup !== '') {
+                return $restrictionGroup;
+            }
+        }
+
+        $this->logger->debug('There is no group restriction node or no restriction group specified');
+        return '';
+    }
+
+    /**
+     * Get the restriction (custom `mods:accessRestriction` element) of the
+     * metadata section(s) with the given ID(s).
+     *
+     * @access public
+     *
+     * @param string $id Metadata section ID, may be a space separated list (as in `@DMDID`)
+     *
+     * @return string The restriction, e.g. "restricted", or an empty string
+     */
+    public function getFileRestriction(string $id): string
+    {
+        $restriction = $this->getDmdSecValue($id, 'mods:accessRestriction');
+        if ($restriction === '') {
+            $this->logger->debug('There is no metadata section with @ID "' . $id . '" or no restriction specified');
+        }
+        return $restriction;
+    }
+
+    /**
+     * Get the first non-empty value of a MODS element within the dmdSec(s)
+     * with the given ID(s).
+     *
+     * @access private
+     *
+     * @param string $ids Metadata section ID, may be a space separated list (as in `@DMDID`)
+     * @param string $element The MODS element relative to `mods:mods`, e.g. "mods:accessGroup"
+     *
+     * @return string
+     */
+    private function getDmdSecValue(string $ids, string $element): string
+    {
+        foreach (preg_split('/\s+/', trim($ids), -1, PREG_SPLIT_NO_EMPTY) as $id) {
+            if (!Helper::isValidXmlId($id)) {
+                continue;
+            }
+            $nodes = $this->mets->xpath('./mets:dmdSec[@ID="' . $id . '"]/mets:mdWrap/mets:xmlData/mods:mods/' . $element);
+            foreach ($nodes ?: [] as $node) {
+                $value = trim((string) $node);
+                if ($value !== '') {
+                    return $value;
+                }
+            }
+        }
+        return '';
+    }
 }
