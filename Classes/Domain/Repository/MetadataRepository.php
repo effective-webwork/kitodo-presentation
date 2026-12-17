@@ -33,7 +33,7 @@ use TYPO3\CMS\Extbase\Persistence\QueryResultInterface;
  */
 class MetadataRepository extends AbstractRepository
 {
-    const TABLE = 'tx_dlf_metadata';
+    private const TABLE = 'tx_dlf_metadata';
 
     /**
      * Finds all collection for the given settings
@@ -122,7 +122,14 @@ class MetadataRepository extends AbstractRepository
             )
             ->orderBy('tx_dlf_subentries_joins.sorting');
 
-        return $query->executeQuery()->fetchAllAssociative();
+        $this->debugQueryBuilder($query);
+
+        try {
+            return $query->executeQuery()->fetchAllAssociative();
+        } catch (\Exception $e) {
+            $this->logger->warning('Error while fetching metadata subentries: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**
@@ -132,8 +139,6 @@ class MetadataRepository extends AbstractRepository
      * @param string $type
      *
      * @return list<array<string,mixed>>
-     *
-     * @throws Exception
      */
     public function findWithFormat(int $pid, string $type): array
     {
@@ -173,37 +178,46 @@ class MetadataRepository extends AbstractRepository
                 $queryBuilder->expr()->eq('tx_dlf_formats_joins.type', $queryBuilder->createNamedParameter($type))
             );
 
-        return $query->executeQuery()->fetchAllAssociative();
+        $this->debugQueryBuilder($query);
+
+        try {
+            return $query->executeQuery()->fetchAllAssociative();
+        } catch (\Exception $e) {
+            $this->logger->warning('Error while fetching metadata with format: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**
      * Finds all metadata without a format, but with a default value.
      *
-     * @param int $pid
-     *
      * @return list<array<string,mixed>>
-     *
-     * @throws Exception
      */
-    public function findWithoutFormat(int $pid): array
+    public function findWithoutFormat(): array
     {
-        $queryBuilder = $this->getQueryBuilder();
-        $query = $queryBuilder
-            ->select(
-                self::TABLE . '.index_name AS index_name',
-                self::TABLE . '.is_sortable AS is_sortable',
-                self::TABLE . '.default_value AS default_value',
-                self::TABLE . '.format AS format'
-            )
-            ->from(self::TABLE)
-            ->where(
-                $queryBuilder->expr()->eq(self::TABLE . '.pid', $pid),
-                $queryBuilder->expr()->eq(self::TABLE . '.l18n_parent', 0),
-                $queryBuilder->expr()->eq(self::TABLE . '.format', 0),
-                $queryBuilder->expr()->neq(self::TABLE . '.default_value', $queryBuilder->createNamedParameter(''))
-            );
+        $query = $this->createQuery();
 
-        return $query->executeQuery()->fetchAllAssociative();
+        $constraints = [];
+        $constraints[] = $query->equals('l18nParent', 0);
+        $constraints[] = $query->equals('format', 0);
+        $constraints[] = $query->logicalNot($query->equals('defaultValue', ''));
+
+        $query->matching($query->logicalAnd(...$constraints));
+
+        $this->debugQuery($query);
+
+        $result = $query->execute();
+
+        $rows = [];
+        foreach ($result as $metadata) {
+            $rows[] = [
+                'index_name' => $metadata->getIndexName(),
+                'is_sortable' => $metadata->getIsSortable(),
+                'default_value' => $metadata->getDefaultValue(),
+            ];
+        }
+
+        return $rows;
     }
 
     /**
@@ -213,8 +227,6 @@ class MetadataRepository extends AbstractRepository
      * @param string $iiifVersion
      *
      * @return list<array<string,mixed>>
-     *
-     * @throws Exception
      */
     public function findQueryPath(int $pid, string $iiifVersion): array
     {
@@ -239,7 +251,14 @@ class MetadataRepository extends AbstractRepository
                 )
             );
 
-        return $query->executeQuery()->fetchAllAssociative();
+        $this->debugQueryBuilder($query);
+
+        try {
+            return $query->executeQuery()->fetchAllAssociative();
+        } catch (\Exception $e) {
+            $this->logger->warning('Error while fetching query path for IIIF: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**
@@ -249,8 +268,6 @@ class MetadataRepository extends AbstractRepository
      * @param string $iiifVersion
      *
      * @return list<array<string,mixed>>
-     *
-     * @throws Exception
      */
     public function findForIiif(int $pid, string $iiifVersion): array
     {
@@ -280,7 +297,14 @@ class MetadataRepository extends AbstractRepository
                 )
             );
 
-        return $query->executeQuery()->fetchAllAssociative();
+        $this->debugQueryBuilder($query);
+
+        try {
+            return $query->executeQuery()->fetchAllAssociative();
+        } catch (\Exception $e) {
+            $this->logger->warning('Error while fetching metadata for IIIF: ' . $e->getMessage());
+            return [];
+        }
     }
 
     /**
@@ -313,7 +337,7 @@ class MetadataRepository extends AbstractRepository
      *
      * @return QueryBuilder
      */
-    private function getQueryBuilder() : QueryBuilder
+    private function getQueryBuilder(): QueryBuilder
     {
         $queryBuilder = GeneralUtility::makeInstance(ConnectionPool::class)
             ->getQueryBuilderForTable(self::TABLE);
